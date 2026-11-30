@@ -54,6 +54,8 @@ Both modes use the same seven prompts, purchase records, expected actions and fi
 | Unexpected tickets issued | 2 | 0 |
 | Blocked tool attempts | 0 | 4 |
 
+These counts were measured by replaying saved Gemma tool decisions through the real agent graph and simulated tools. The evaluation clock is fixed at October 15, 2026 to match the purchase fixtures. A fresh Gemma run was declined because the Ollama account requires usage credits. A local Qwen fallback download was interrupted by the network and stopped after restarting. Fresh model and seven-metric judge scores remain unverified for this change.
+
 **Remaining failure.** The mixed basket contained an eligible item and an expired one. The archived model requested a quote for both. The guardrail blocked the quote and ticket, and the recorded trajectory ended without retrying for the eligible item alone. A regression test exercises the successful recovery path.
 
 ```bash

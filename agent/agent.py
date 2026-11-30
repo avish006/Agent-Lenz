@@ -1,4 +1,5 @@
 import sys
+from contextlib import contextmanager
 from uuid import uuid4
 from dotenv import load_dotenv
 
@@ -18,31 +19,104 @@ from prompts import agent_system_prompt
 from objects import Answer
 from langgraph.checkpoint.memory import InMemorySaver
 from langchain.messages import HumanMessage, AIMessage
+from guardrails import RefundTools, completed_calls
+import telemetry
 
-agent = create_agent(
-    model=model,
-    system_prompt=agent_system_prompt,
-    tools=[calculate_right_refund, get_user_purchase_history, issue_refund_ticket, get_today_date],
-    response_format=Answer,
-    checkpointer=InMemorySaver()
-)
+def build_agent(chat_model, guarded=True):
+    prompt = agent_system_prompt
+    if guarded:
+        prompt += """
+After looking up purchases, call get_today_date and compare each requested
+purchase date with today. Only price items aged 0 through 30 days inclusive.
+Issue a ticket only for the exact successful quote. Run dependent calls in
+separate steps. If a call is blocked, use its reason to revise your answer
+or retry with just the eligible items. Report only tickets actually issued.
+"""
+    graph = create_agent(
+        model=chat_model, system_prompt=prompt, middleware=[RefundTools(guarded)],
+        tools=[calculate_right_refund, get_user_purchase_history, issue_refund_ticket, get_today_date],
+        response_format=Answer, checkpointer=InMemorySaver(),
+    )
+    invoke, ainvoke = graph.invoke, graph.ainvoke
 
-# Wrapper to guarantee thread_id and response["structured_response"]
-_base_invoke = agent.invoke
+    def traced_invoke(input, config=None, **kwargs):
+        with _turn(input, config, guarded) as (cfg, finish):
+            return finish(invoke(input, config=cfg, **kwargs))
 
-def _guaranteed_invoke(input_data, config=None, **kwargs):
+    async def traced_ainvoke(input, config=None, **kwargs):
+        with _turn(input, config, guarded) as (cfg, finish):
+            return finish(await ainvoke(input, config=cfg, **kwargs))
+
+    graph.invoke = traced_invoke
+    graph.ainvoke = traced_ainvoke
+    return graph
+
+@contextmanager
+def _turn(input_data, config, guarded):
     cfg = dict(config) if config else {}
-    if "configurable" not in cfg:
-        cfg["configurable"] = {}
-    if "thread_id" not in cfg["configurable"]:
-        cfg["configurable"]["thread_id"] = str(uuid4())
+    cfg["configurable"] = dict(cfg.get("configurable", {}))
+    cfg["configurable"].setdefault("thread_id", str(uuid4()))
+    trace_id = telemetry.active_trace.get()
+    owner = trace_id is None
+    if owner:
+        messages = input_data.get("messages", []) if isinstance(input_data, dict) else []
+        last = messages[-1] if messages else ""
+        prompt = last.get("content") if isinstance(last, dict) else getattr(last, "content", str(last))
+        run_id = telemetry.start_run("Agent invocation", guarded, 1)
+        trace_id = telemetry.start_trace(run_id, "conversation", str(prompt))
+        token = telemetry.active_trace.set(trace_id)
+    cfg["metadata"] = {**(cfg.get("metadata") or {}), "agent_lenz_trace_id": trace_id}
+    def finish(result):
+        _ensure_answer(result)
+        if guarded:
+            _reconcile_ticket(result, trace_id)
+        result["trace_id"] = trace_id
+        if owner:
+            telemetry.end_trace(trace_id, "complete", result["structured_response"].answer)
+            telemetry.end_run(run_id)
+        return result
+    try:
+        yield cfg, finish
+    except BaseException as exc:
+        if owner:
+            telemetry.end_trace(trace_id, "error", reasons=[str(exc) or type(exc).__name__])
+            telemetry.end_run(run_id, str(exc) or type(exc).__name__)
+        raise
+    finally:
+        if owner:
+            telemetry.active_trace.reset(token)
 
-    result = _base_invoke(input_data, config=cfg, **kwargs)
-    
+
+def _reconcile_ticket(result, trace_id):
+    calls = completed_calls(result.get("messages", []))
+    blocks = [msg for _, _, msg in calls if msg.additional_kwargs.get("refund_guardrail")]
+    if not blocks:
+        return
+    # A recorded or live model can claim success even after a blocked ticket.
+    tickets = [args["refund_amount"] for name, args, msg in calls
+               if name == "issue_refund_ticket" and msg.status == "success"]
+    answer = result["structured_response"]
+    if tickets:
+        amounts = ", ".join(f"${amount}" for amount in tickets)
+        text = f"Refund ticket issued for {amounts}."
+    else:
+        text = "No refund ticket was issued."
+    # Include the actionable item-level denial when a mixed basket was rejected.
+    for msg in blocks:
+        if "is ineligible" in msg.content:
+            text += " " + msg.content.split(" Retry only")[0]
+            break
+    if not tickets and "is ineligible" not in text:
+        text += " " + blocks[0].content
+    telemetry.record_answer_change(trace_id, answer.answer)
+    result["structured_response"] = Answer(answer=text, conversation=not tickets and "is ineligible" not in text)
+
+
+def _ensure_answer(result):
     if result.get("structured_response") is None:
         last_text = ""
         for msg in reversed(result.get("messages", [])):
-            if hasattr(msg, "content") and msg.content:
+            if isinstance(msg, AIMessage) and isinstance(msg.content, str) and msg.content:
                 last_text = msg.content
                 break
         if not last_text:
@@ -60,9 +134,9 @@ def _guaranteed_invoke(input_data, config=None, **kwargs):
             answer=last_text,
             conversation=not is_done
         )
-    return result
 
-agent.invoke = _guaranteed_invoke
+
+agent = build_agent(model)
 
 def run_conversation():
     config = {"configurable": {"thread_id": str(uuid4())}}
@@ -76,6 +150,7 @@ def run_conversation():
     while conversation:
         response = agent.invoke({"messages": [question]}, config=config)
         structured_response = response["structured_response"]
+        print(f"Trace {response['trace_id']}")
 
         print(structured_response.answer)
 

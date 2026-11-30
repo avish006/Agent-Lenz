@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Evaluation runs · Agent Lenz</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="logo" aria-hidden="true">◈</span> Agent Lenz</div>
+    <span class="workspace">Refund agent workspace</span>
+  </header>
+  <main>
+    <div class="title">
+      <div>
+        <h1>Evaluation runs</h1>
+        <p>Refund eligibility and tool execution</p>
+      </div>
+      <form id="launch">
+        <label>Source
+          <select id="source">
+            <option>Fixture demo</option>
+            <option>Live Ollama</option>
+            <option>DeepEval</option>
+          </select>
+        </label>
+        <label>Guardrail
+          <select id="guard">
+            <option value="on">Enabled</option>
+            <option value="off">Disabled</option>
+          </select>
+        </label>
+        <button type="submit">Run evaluation <span aria-hidden="true">↗</span></button>
+      </form>
+    </div>
+    <p id="notice" role="alert" hidden></p>
+    <details id="published">
+      <summary>Published before-and-after counts</summary>
+      <table>
+        <thead><tr><th>Evaluation</th><th>Guardrail</th><th>Passed / total</th><th>Blocked calls</th></tr></thead>
+        <tbody id="benchmarks"></tbody>
+      </table>
+    </details>
+    <section class="runbar">
+      <label>Run history <select id="history" aria-label="Run history"></select></label>
+      <span id="runStatus"></span>
+    </section>
+    <div id="summary" class="metrics"></div>
+    <div class="panels">
+      <section class="panel">
+        <div class="panelhead">
+          <h2>Case results</h2>
+          <label class="filter"><input type="checkbox" id="failedOnly"> Failures only</label>
+        </div>
+        <div id="cases"></div>
+      </section>
+      <section class="panel inspector" aria-label="Trace inspector">
+        <div class="panelhead">
+          <h2>Trace inspector</h2>
+          <a id="permalink" hidden>Trace link ↗</a>
+        </div>
+        <div id="trace"></div>
+      </section>
+    </div>
+    <footer><span>Agent Lenz</span><span id="runId"></span></footer>
+  </main>
+</body>
+</html>

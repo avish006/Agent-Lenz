@@ -1,0 +1,424 @@
+:root {
+  font-family: "Inter","Segoe UI",sans-serif;
+  color: #162c30;
+  background: #f3f6f3;
+  font-size: 15px;
+  --border: #cad5cf;
+  --ink: #183932;
+  --teal: #13674f;
+  --muted: #53675f;
+}
+
+#published {
+  margin-bottom: 16px;
+  color: var(--ink);
+  overflow-x: auto;
+}
+
+#published summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+#published table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-top: 12px;
+  text-align: left;
+  font-size: 13px;
+}
+
+#published th, #published td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+header,main {
+  padding-inline: max(24px,calc((100% - 1400px)/2));
+}
+
+header {
+  height: 66px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #123a32;
+  color: white;
+}
+
+.brand {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 700;
+  font-size: 23px;
+  letter-spacing: -1px;
+}
+
+.logo {
+  display: grid;
+  place-items: center;
+  background: #c6f586;
+  border-radius: 8px;
+  color: #123a32;
+  width: 32px;
+  height: 32px;
+}
+
+.workspace {
+  font-size: 13px;
+  color: #c3d9cc;
+}
+
+main {
+  padding-top: 38px;
+  padding-bottom: 28px;
+}
+
+h1,h2,h3,p {
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(30px,4vw,48px);
+  letter-spacing: -2px;
+  line-height: 1.1;
+}
+
+.title,.runbar,.panelhead,footer,.case,.stephead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+}
+
+.title {
+  align-items: end;
+  margin-bottom: 28px;
+}
+
+.title p {
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+form {
+  display: flex;
+  gap: 10px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+
+label,.metric small,.caption {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+form label {
+  display: grid;
+  gap: 5px;
+}
+
+select,button {
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 9px 11px;
+  background: white;
+  color: var(--ink);
+}
+
+button {
+  cursor: pointer;
+  background: var(--ink);
+  color: white;
+  font-weight: 600;
+}
+
+button:disabled {
+  opacity: .65;
+}
+
+button span {
+  margin-left: 7px;
+}
+
+select {
+  max-width: 100%;
+}
+
+.runbar {
+  border-block: 1px solid var(--border);
+  padding: 13px 0;
+  flex-wrap: wrap;
+}
+
+.runbar select {
+  font-size: 13px;
+  margin-left: 8px;
+}
+
+.badge {
+  border-radius: 20px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  background: #edf1ef;
+  color: #415950;
+}
+
+.passed,.executed,.complete {
+  background: #e3f3df;
+  color: #255e39;
+}
+
+.failed,.error,.blocked {
+  background: #fbe7df;
+  color: #963f27;
+}
+
+.running {
+  background: #def0ff;
+  color: #255972;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4,1fr);
+  gap: 13px;
+  margin: 20px 0;
+}
+
+.metric,.panel {
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: #fff;
+}
+
+.metric {
+  padding: 16px 18px;
+}
+
+.metric small {
+  display: block;
+}
+
+.metric strong {
+  display: block;
+  font-size: 32px;
+  letter-spacing: -1px;
+  margin: 5px 0;
+}
+
+.metric span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+progress {
+  width: 100%;
+  height: 5px;
+  accent-color: var(--teal);
+  display: block;
+  margin: 8px 0 3px;
+}
+
+.panels {
+  display: grid;
+  grid-template-columns: minmax(0,0.85fr) minmax(0,1.15fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.panelhead {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+h2 {
+  font-size: 18px;
+  letter-spacing: -.5px;
+}
+
+.filter {
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+input {
+  accent-color: var(--teal);
+}
+
+a {
+  color: var(--teal);
+}
+
+.case {
+  padding: 14px 18px;
+  border-bottom: 1px solid #e0e7e1;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.case:last-child {
+  border: 0;
+  border-radius: 0 0 10px 10px;
+}
+
+.case:hover,.case.active {
+  background: #f0f6ee;
+}
+
+.case.active {
+  box-shadow: inset 3px 0 var(--teal);
+}
+
+.case strong {
+  display: block;
+  font-size: 14px;
+}
+
+.case small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+#trace {
+  padding: 18px;
+}
+
+#trace p {
+  margin: 4px 0 14px;
+  line-height: 1.45;
+  font-size: 14px;
+}
+
+#trace h3 {
+  font-size: 21px;
+  letter-spacing: -.6px;
+  margin-bottom: 10px;
+}
+
+.caption {
+  display: block;
+  margin-top: 12px;
+}
+
+.reason,#notice {
+  background: #fff1e9;
+  color: #813d26;
+  padding: 10px;
+  border-radius: 5px;
+}
+
+.step {
+  border-top: 1px solid var(--border);
+  padding: 10px 0;
+}
+
+.stephead {
+  font-size: 13px;
+  align-items: baseline;
+}
+
+.stephead code {
+  overflow-wrap: anywhere;
+}
+
+.step pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 "IBM Plex Mono",Consolas,monospace;
+  margin: 6px 0;
+  color: #314d45;
+}
+
+.result {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  padding: 18px;
+  color: var(--muted);
+}
+
+footer {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 20px;
+  overflow-wrap: anywhere;
+}
+
+#permalink {
+  font-size: 12px;
+}
+
+#notice {
+  margin-bottom: 12px;
+}
+
+a:focus-visible,button:focus-visible,select:focus-visible {
+  outline: 3px solid #408f8e;
+  outline-offset: 2px;
+}
+
+@media(max-width:850px) {
+  .title {
+    align-items: start;
+    flex-direction: column;
+  }
+  .panels {
+    grid-template-columns: 1fr;
+  }
+  .metrics {
+    grid-template-columns: repeat(2,1fr);
+  }
+}
+
+@media(max-width:540px) {
+  header,main {
+    padding-inline: 14px;
+  }
+  main {
+    padding-top: 22px;
+  }
+  .workspace {
+    font-size: 11px;
+  }
+  .runbar label {
+    width: 100%;
+  }
+  .runbar select {
+    display: block;
+    margin: 5px 0 0;
+    width: 100%;
+  }
+  .metric {
+    padding: 12px;
+  }
+  .metrics {
+    gap: 8px;
+  }
+  .stephead {
+    flex-wrap: wrap;
+  }
+  footer {
+    align-items: start;
+    flex-direction: column;
+  }
+}

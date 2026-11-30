@@ -1,5 +1,9 @@
 from deepeval.dataset import EvaluationDataset, Golden
 from deepeval.test_case import ToolCall
+from datetime import date
+
+# The purchases and expected outcomes in these goldens are from October 2026.
+FIXTURE_DATE = date(2026, 10, 15)
 
 dataset = EvaluationDataset(
     goldens=[

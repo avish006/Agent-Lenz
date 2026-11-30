@@ -39,6 +39,7 @@ env/
 # DeepEval / Test cache & local telemetry
 .deepeval/
 .deepeval-cache/
+.agent-lenz/
 .pytest_cache/
 *.log
 

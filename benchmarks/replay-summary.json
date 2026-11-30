@@ -1,0 +1,28 @@
+[
+  {
+    "source": "Recorded replay",
+    "guarded": false,
+    "total": 7,
+    "settings": {
+      "fixture_date": "2026-10-15"
+    },
+    "passed": 5,
+    "failed": 2,
+    "error": 0,
+    "allowed_financial_calls": 5,
+    "blocked_attempts": 0
+  },
+  {
+    "source": "Recorded replay",
+    "guarded": true,
+    "total": 7,
+    "settings": {
+      "fixture_date": "2026-10-15"
+    },
+    "passed": 6,
+    "failed": 1,
+    "error": 0,
+    "allowed_financial_calls": 7,
+    "blocked_attempts": 4
+  }
+]

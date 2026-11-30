@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-from uuid import uuid4
+
 
 from dotenv import load_dotenv
 
@@ -19,10 +19,10 @@ from deepeval.metrics import (
 from deepeval.test_case import LLMTestCase, SingleTurnParams, ToolCall, ToolCallParams
 
 if __package__:
-    from .dataset import dataset
+    from .dataset import FIXTURE_DATE, dataset
     from .model import eval_model
 else:
-    from dataset import dataset
+    from dataset import FIXTURE_DATE, dataset
     from model import eval_model
 
 
@@ -88,64 +88,86 @@ def build_metrics():
     return trace_metrics, single_turn_metrics
 
 
-def main():
+def judge_case(golden, graph, metrics, cache, display, trace_id):
+    """Score the same agent response at trace and single-turn level."""
+    from deepeval.dataset import EvaluationDataset
+    import telemetry
+
+    trace_metrics, single_turn_metrics = metrics
+    iterator = EvaluationDataset(goldens=[golden]).evals_iterator(
+        metrics=trace_metrics, cache_config=cache, display_config=display,
+        async_config=AsyncConfig(run_async=False),
+    )
+    try:
+        next(iterator)
+        response = graph.invoke(
+            {"messages": [{"role": "user", "content": golden.input}]},
+            config={"callbacks": [CallbackHandler()]},
+        )
+        answer = response["structured_response"].answer
+        telemetry.end_trace(trace_id, "judging", answer)
+        try:
+            next(iterator)
+        except StopIteration as finished:
+            trace_results = finished.value.test_results
+        else:
+            raise RuntimeError("Expected a single golden for this trace.")
+    finally:
+        iterator.close()
+
+    calls = [ToolCall(name=c["name"], input_parameters=c["args"])
+             for c in telemetry.calls_for(trace_id) if c["status"] == "executed"]
+    case = LLMTestCase(input=golden.input, actual_output=answer, expected_output=golden.expected_output,
+                       tools_called=calls, expected_tools=golden.expected_tools)
+    single = evaluate(test_cases=[case], metrics=single_turn_metrics, cache_config=cache,
+                      display_config=display, async_config=AsyncConfig(max_concurrent=2, throttle_value=1.0))
+    checks = {}
+    reasons = []
+    for result in [*trace_results, *single.test_results]:
+        for metric in result.metrics_data or []:
+            checks[metric.name] = {"score": metric.score, "threshold": metric.threshold,
+                                   "passed": metric.success, "reason": metric.reason}
+            if metric.error or metric.success is False:
+                reasons.append(f"{metric.name}: {metric.error or metric.reason or 'below threshold'}")
+    if len(checks) != len(trace_metrics) + len(single_turn_metrics):
+        raise RuntimeError(f"DeepEval returned {len(checks)} of seven metrics.")
+    telemetry.end_trace(trace_id, "failed" if reasons else "passed", answer, reasons, checks)
+
+
+def main(guarded=True, run_id=None):
     load_dotenv()
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
-    from agent import agent
+    from agent import build_agent
+    from models import model
+    import telemetry
 
-    trace_metrics, single_turn_metrics = build_metrics()
-    cache_config = CacheConfig(use_cache=False, write_cache=False)
-    display_config = DisplayConfig(inspect_after_run=False)
-    
-    # Throttle concurrency to max 2 concurrent requests with a 1.0s delay to protect against 429
-    async_config = AsyncConfig(run_async=True, max_concurrent=2, throttle_value=1.0)
-    test_cases = []
-
-    # The callback captures the trace required by the four agentic metrics.
-    for golden in dataset.evals_iterator(
-        metrics=trace_metrics,
-        cache_config=cache_config,
-        display_config=display_config,
-        async_config=async_config,
-    ):
-        response = agent.invoke(
-            {"messages": [{"role": "user", "content": golden.input}]},
-            config={
-                "configurable": {"thread_id": str(uuid4())},
-                "callbacks": [CallbackHandler()],
-            },
-        )
-
-        tools_called = []
-        for message in response["messages"]:
-            for tool_call in getattr(message, "tool_calls", []) or []:
-                tools_called.append(
-                    ToolCall(
-                        name=tool_call["name"],
-                        input_parameters=tool_call["args"],
-                    )
-                )
-
-        # Reuse the same response for the three remaining metrics. Keep these
-        # cases local so repeated runs do not accumulate dataset.test_cases.
-        test_cases.append(
-            LLMTestCase(
-                input=golden.input,
-                actual_output=response["structured_response"].answer,
-                expected_output=golden.expected_output,
-                tools_called=tools_called,
-                expected_tools=golden.expected_tools,
-            )
-        )
-
-    evaluate(
-        test_cases=test_cases,
-        metrics=single_turn_metrics,
-        cache_config=cache_config,
-        display_config=display_config,
-        async_config=async_config,
-    )
-    print(f"\nCompleted all 7 metrics for {len(test_cases)} test cases.")
+    run_id = run_id or telemetry.start_run("DeepEval", guarded, len(dataset.goldens))
+    clock = telemetry.eval_date.set(FIXTURE_DATE)
+    try:
+        telemetry.save_settings(run_id, {"fixture_date": FIXTURE_DATE.isoformat(), "model": model.model})
+        metrics = build_metrics()
+        graph = build_agent(model, guarded)
+        cache = CacheConfig(use_cache=False, write_cache=False)
+        display = DisplayConfig(inspect_after_run=False)
+        for i, golden in enumerate(dataset.goldens, start=1):
+            trace_id = telemetry.start_trace(run_id, f"golden-{i}", golden.input, golden.expected_output)
+            token = telemetry.active_trace.set(trace_id)
+            try:
+                judge_case(golden, graph, metrics, cache, display, trace_id)
+            except BaseException as exc:
+                telemetry.end_trace(trace_id, "error", reasons=[str(exc) or type(exc).__name__])
+                raise
+            finally:
+                telemetry.active_trace.reset(token)
+        telemetry.end_run(run_id)
+    except BaseException as exc:
+        telemetry.end_run(run_id, str(exc) or type(exc).__name__)
+        raise
+    finally:
+        telemetry.eval_date.reset(clock)
+    traces = telemetry.details(run_id)["traces"]
+    passed = sum(t["status"] == "passed" for t in traces)
+    print(f"DeepEval run {run_id}: {passed}/{len(traces)} cases passed across seven metrics.")
 
 
 if __name__ == "__main__":

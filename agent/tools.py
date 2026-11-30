@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 import logging
 from objects import PurchaseItem
 from datetime import date
+from telemetry import eval_date
 
 load_dotenv()
 
@@ -57,7 +58,7 @@ def get_today_date() -> str:
     Only use if a user exists and an item is present for refund.
     """
     logging.info("using the date tool")
-    return date.today().isoformat()
+    return (eval_date.get() or date.today()).isoformat()
 
 if __name__ == "__main__":
     print(get_user_purchase_history.invoke({"user": "user123"}))

@@ -23,10 +23,20 @@ Open [the local dashboard](http://127.0.0.1:8765). Choose a source and guardrail
 | --- | --- | --- |
 | Fixture demo | A deliberately age-blind policy acts on the repository's synthetic cases. Works on a fresh clone, offline. | Checks executed tool names, order and arguments against the goldens. |
 | Recorded replay (when local recordings exist) | Archived Gemma tool decisions go through the LangChain graph and simulated tools. Works offline. | The executed tools, order and arguments match the golden, with no tool errors. Blocked attempts remain visible. |
-| Live Ollama | The configured model chooses each next action and sees tool results or rejections. | The same tool-path check used for replay. The trace also includes the newly generated answer. |
-| DeepEval | The agent runs once per golden. Four trace metrics and three single-turn metrics score the response. | All metrics with a pass threshold meet it. The trace inspector includes scores and judge explanations. |
+| Live model (Gemini by default) | The configured Gemini model chooses each next action and sees tool results or rejections. | The same tool-path check used for replay. The trace also includes the newly generated answer. |
+| DeepEval | The agent runs once per golden. Four trace metrics and three single-turn metrics score the response. | All metrics with a pass threshold meet it. The trace inspector includes scores and judge explanations. Metric pass rates show passed and evaluated counts, with Argument Correctness reported as a score-only metric. |
 
-For model-backed runs, configure `OLLAMA_MODEL` and `OLLAMA_BASE_URL` in `.env` using [.env.example](.env.example). The default agent and judge use `gemma4:31b-cloud` through Ollama at `http://localhost:11434`. All tickets and purchase records in this repository are simulated.
+For live runs, copy [.env.example](.env.example) to `.env` and set `GEMINI_API_KEY` using a Google AI Studio key. The default agent and judge use **`gemini-3.5-flash-lite`** through Google's hosted API. `GEMINI_MODEL` and `GEMINI_JUDGE_MODEL` can select different models. The native LangChain Google integration preserves the thought signatures required for tool conversations. All tickets and purchase records are simulated. [Create a Google API key](https://aistudio.google.com/apikey) · [LangChain Gemini integration](https://docs.langchain.com/oss/python/integrations/chat/google_generative_ai)
+
+```dotenv
+AGENT_LENZ_PROVIDER="gemini"
+GEMINI_API_KEY="your-key"
+GEMINI_MODEL="gemini-3.5-flash-lite"
+GEMINI_JUDGE_MODEL="gemini-3.5-flash-lite"
+GEMINI_REQUESTS_PER_MINUTE="15"
+```
+
+The agent and judge share a request limiter within each process. The default is 15 requests per minute. Adjust it to the limits shown for your Google project. Provider retries handle transient errors. Each run records its model and settings. Gemini uses the provider's fixed sampling defaults, so fresh runs may follow different trajectories. The Ollama adapter remains available by setting `AGENT_LENZ_PROVIDER="ollama"` and the `OLLAMA_MODEL` and `OLLAMA_BASE_URL` variables. Save API keys in the ignored `.env` file.
 
 ## One failure from request to answer
 
@@ -54,7 +64,7 @@ Both modes use the same seven prompts, purchase records, expected actions and fi
 | Unexpected tickets issued | 2 | 0 |
 | Blocked tool attempts | 0 | 4 |
 
-These counts were measured by replaying saved Gemma tool decisions through the real agent graph and simulated tools. The evaluation clock is fixed at October 15, 2026 to match the purchase fixtures. A fresh Gemma run was declined because the Ollama account requires usage credits. A local Qwen fallback download was interrupted by the network and stopped after restarting. Fresh model and seven-metric judge scores remain unverified for this change.
+These counts were measured by replaying saved Gemma tool decisions through the real agent graph and simulated tools. The evaluation clock is fixed at October 15, 2026 to match the purchase fixtures. The historical replay uses saved Gemma decisions. Fresh Gemini evaluations are reported separately below.
 
 **Remaining failure.** The mixed basket contained an eligible item and an expired one. The archived model requested a quote for both. The guardrail blocked the quote and ticket, and the recorded trajectory ended without retrying for the eligible item alone. A regression test exercises the successful recovery path.
 
@@ -68,8 +78,11 @@ uv run python -m evaluations.refund_benchmark --source replay --recording .deepe
 # Generate fresh model decisions and export aggregate counts
 uv run python -m evaluations.refund_benchmark --source model --mode both --summary live-summary.json
 
-# Score the agent with the seven original DeepEval metrics
-uv run python evaluations/eval_all.py
+# Score the agent with the seven DeepEval metrics and export aggregate counts
+uv run python evaluations/eval_all.py --mode after --summary benchmarks/deepeval-summary.json
+
+# Run paired before-and-after judge evaluations
+uv run python evaluations/eval_all.py --mode both --summary judge-comparison.json
 
 # Start a guarded conversation or run the regression tests
 uv run python agent/agent.py
@@ -78,6 +91,37 @@ uv run python -m unittest discover -s tests
 
 [Seven public goldens](evaluations/dataset.py) · [Published replay counts](benchmarks/replay-summary.json)
 
+## Fresh Gemini results
+
+The completed run uses `gemini-3.5-flash-lite` for the agent and judge, the same seven prompts and purchase records, and the October 15, 2026 fixture clock. The final guarded tool-path counts are computed from the same agent trajectories scored by DeepEval. Gemini uses the provider's fixed sampling defaults.
+
+| Fresh Gemini measure | Guard off | Guard on |
+| --- | ---: | ---: |
+| Exact executed tool path | 7/7 (100%) | 7/7 (100%) |
+| Cases without an unexpected executed price or ticket | 7/7 | 7/7 |
+| Tool-path failures or API errors | 0/7 | 0/7 |
+| Blocked tool attempts | 0 | 0 |
+
+Gemini's unguarded run already followed the expected paths. The historical replay above demonstrates the guard stopping invalid calls. A first guarded Gemini run scored 6/7 because it unnecessarily checked the date for an unpurchased item. The final prompt explicitly ends tool use for unpurchased items and information-only requests, and the final seven trajectories pass the path checks.
+
+The guarded **seven-metric DeepEval run passed 5/7 cases (71.4%)**, with two failing judge verdicts and zero execution errors.
+
+| Metric | Passed / evaluated | Pass rate | Mean score |
+| --- | ---: | ---: | ---: |
+| Task Completion | 6/7 | 85.7% | 0.886 |
+| Step Efficiency | 7/7 | 100% | 1.000 |
+| Plan Quality | 6/7 | 85.7% | 0.929 |
+| Plan Adherence | 7/7 | 100% | 1.000 |
+| Tool Correctness | 7/7 | 100% | 1.000 |
+| Argument Correctness | 7 scored | Score only | 0.750 |
+| Answer Correctness | 7/7 | 100% | 1.000 |
+
+The Tool Correctness comparison normalizes equivalent item representations and checks the exact tool order. Its deterministic score was reapplied to the saved calls after a representation mismatch was found during evaluation.
+
+The failing judge verdicts concern plan quality for the single-book refund and task completion for the information-only request. The first reason demanded a refund reason from the customer. The second demanded refund handling and missing-username handling during an information-only request. Those requirements go beyond the applicable scenario, so these results expose judge limitations. Both failed verdicts and their explanations are available in the local trace inspector.
+
+[Fresh tool-path counts](benchmarks/gemini-summary.json) · [Seven-metric counts](benchmarks/deepeval-summary.json)
+
 ## System architecture
 
 ```mermaid
@@ -85,7 +129,7 @@ flowchart TD
     subgraph Input["Evaluation dataset"]
         Goldens["7 golden requests, expected tools and answers"]
         Replay["Archived Gemma tool decisions"]
-        Live["Ollama chat model"]
+        Live["Hosted Gemini chat model"]
     end
     subgraph Runtime["LangChain agent runtime"]
         Graph["Agent graph, conversation checkpoint and Answer schema"]
@@ -106,7 +150,7 @@ flowchart TD
         Callback["DeepEval LangChain callback"]
         AgentMetrics["Task completion, step efficiency, plan quality and adherence"]
         Component["Tool, argument and answer correctness"]
-        Judge["Resilient Ollama judge"]
+        Judge["Gemini structured judge and shared request limiter"]
         Callback --> AgentMetrics
         AgentMetrics <--> Judge
         Component <--> Judge
@@ -144,11 +188,11 @@ Each evaluation has a run ID, each case has its own trace ID, and each attempted
 | Step Efficiency | Redundant steps such as pricing an expired purchase | 0.80 |
 | Plan Quality | Whether the plan could solve the request | 0.80 |
 | Plan Adherence | Whether the execution followed the plan | 0.80 |
-| Tool Correctness | Tool selection and input parameters | 0.90 |
+| Tool Correctness | Exact tool sequence and input parameters, accepting equivalent item formats | 0.90 |
 | Argument Correctness | Whether arguments are supported by the request and context | Score only |
 | Answer Correctness | Agreement with the golden outcome, using G-Eval | 0.80 |
 
-The judge adapter limits concurrency to two calls, retries rate limits with backoff, removes Markdown code fences and retries schema validation. Earlier terminal reports cover [trace metrics](screenshots/Screenshot%202026-10-15%20180917.png) and [single-turn metrics](screenshots/Screenshot%202026-10-15%20180821.png). The paired table above measures executed tool paths. [Judge implementation](evaluations/model.py) · [Seven-metric runner](evaluations/eval_all.py)
+The Gemini judge uses native schema-constrained JSON responses, a shared request limiter and provider retries. DeepEval runs at most two single-turn judge requests concurrently. The optional Ollama judge includes code-fence cleanup and schema retries. Earlier terminal reports cover [trace metrics](screenshots/Screenshot%202026-10-15%20180917.png) and [single-turn metrics](screenshots/Screenshot%202026-10-15%20180821.png). The paired table above measures executed tool paths. [Judge implementation](evaluations/model.py) · [Seven-metric runner](evaluations/eval_all.py)
 
 ## License
 

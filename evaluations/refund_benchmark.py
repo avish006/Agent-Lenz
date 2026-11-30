@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
 from agent import build_agent
 from data import users_data
-from models import model
+from models import gemini_api_key, model, provider
 import telemetry
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage
@@ -114,10 +114,14 @@ def run_suite(source, guarded, run_id=None, recording_path=RECORDING_PATH):
     run_id = run_id or telemetry.start_run(source, guarded, len(dataset.goldens))
     clock_token = telemetry.eval_date.set(FIXTURE_DATE)
     try:
-        sampling = {"temperature": 0, "seed": 42, "num_predict": 384}
+        sampling = ({"max_output_tokens": 1024} if provider == "gemini" else
+                    {"temperature": 0, "seed": 42, "num_predict": 384})
         settings = {"fixture_date": FIXTURE_DATE.isoformat()}
-        if source == "Live Ollama":
-            settings.update(model=model.model, recursion_limit=20, **sampling)
+        if source in ("Live Gemini", "Live Ollama"):
+            settings.update(model=model.model, provider=provider, recursion_limit=20, **sampling)
+            if provider == "gemini":
+                gemini_api_key()
+                settings.update(sampling="provider defaults")
         telemetry.save_settings(run_id, settings)
         recordings = {}
         if source == "Recorded replay":
@@ -178,7 +182,8 @@ def main():
     parser.add_argument("--export", type=Path, help="Save run IDs, counts and full traces to JSON")
     parser.add_argument("--summary", type=Path, help="Export only aggregate counts and evaluation settings")
     args = parser.parse_args()
-    source = {"replay": "Recorded replay", "demo": "Fixture demo", "model": "Live Ollama"}[args.source]
+    source = {"replay": "Recorded replay", "demo": "Fixture demo",
+              "model": "Live Gemini" if provider == "gemini" else "Live Ollama"}[args.source]
     results = []
     for guarded in ([False, True] if args.mode == "both" else [args.mode == "after"]):
         run = run_suite(source, guarded, recording_path=args.recording)

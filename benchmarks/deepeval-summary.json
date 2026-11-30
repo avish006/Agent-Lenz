@@ -1,0 +1,59 @@
+[
+  {
+    "source": "DeepEval",
+    "guarded": true,
+    "total": 7,
+    "settings": {
+      "fixture_date": "2026-10-15",
+      "model": "gemini-3.5-flash-lite",
+      "judge": "gemini-3.5-flash-lite",
+      "provider": "gemini",
+      "recursion_limit": 20,
+      "tool_comparison": "Exact ordered calls with equivalent item forms normalized",
+      "max_output_tokens": 1024,
+      "requests_per_minute": "15",
+      "sampling": "provider defaults"
+    },
+    "passed": 5,
+    "failed": 2,
+    "error": 0,
+    "blocked_attempts": 0,
+    "metrics": {
+      "Task Completion": {
+        "passed": 6,
+        "evaluated": 7,
+        "threshold": 0.8
+      },
+      "Step Efficiency": {
+        "passed": 7,
+        "evaluated": 7,
+        "threshold": 0.8
+      },
+      "Plan Quality": {
+        "passed": 6,
+        "evaluated": 7,
+        "threshold": 0.8
+      },
+      "Plan Adherence": {
+        "passed": 7,
+        "evaluated": 7,
+        "threshold": 0.8
+      },
+      "Argument Correctness": {
+        "passed": null,
+        "evaluated": 7,
+        "threshold": null
+      },
+      "Tool Correctness": {
+        "passed": 7,
+        "evaluated": 7,
+        "threshold": 0.9
+      },
+      "Answer Correctness [GEval]": {
+        "passed": 7,
+        "evaluated": 7,
+        "threshold": 0.8
+      }
+    }
+  }
+]

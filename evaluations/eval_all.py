@@ -1,4 +1,7 @@
 import sys
+import argparse
+import json
+import os
 from pathlib import Path
 
 
@@ -21,9 +24,11 @@ from deepeval.test_case import LLMTestCase, SingleTurnParams, ToolCall, ToolCall
 if __package__:
     from .dataset import FIXTURE_DATE, dataset
     from .model import eval_model
+    from .refund_benchmark import normalized
 else:
     from dataset import FIXTURE_DATE, dataset
     from model import eval_model
+    from refund_benchmark import normalized
 
 
 SUCCESSFUL_TASK_DESCRIPTION = """
@@ -67,7 +72,8 @@ def build_metrics():
             threshold=0.9, 
             model=eval_model,
             include_reason=True,
-            evaluation_params=[ToolCallParams.INPUT_PARAMETERS]
+            evaluation_params=[ToolCallParams.INPUT_PARAMETERS],
+            should_exact_match=True, should_consider_ordering=True,
         ),
         GEval(
             name="Answer Correctness",
@@ -82,10 +88,23 @@ def build_metrics():
             ],
             threshold=0.8,
             model=eval_model,
-            verbose_mode=True,
+            verbose_mode=False,
         ),
     ]
     return trace_metrics, single_turn_metrics
+
+
+def canonical_tool(name, parameters):
+    name, parameters = normalized(name, parameters or {})
+    return ToolCall(name=name, input_parameters=json.loads(parameters))
+
+
+def component_case(golden, answer, calls):
+    return LLMTestCase(
+        input=golden.input, actual_output=answer, expected_output=golden.expected_output,
+        tools_called=[canonical_tool(c["name"], c["args"]) for c in calls if c["status"] == "executed"],
+        expected_tools=[canonical_tool(tool.name, tool.input_parameters) for tool in golden.expected_tools],
+    )
 
 
 def judge_case(golden, graph, metrics, cache, display, trace_id):
@@ -102,7 +121,7 @@ def judge_case(golden, graph, metrics, cache, display, trace_id):
         next(iterator)
         response = graph.invoke(
             {"messages": [{"role": "user", "content": golden.input}]},
-            config={"callbacks": [CallbackHandler()]},
+            config={"callbacks": [CallbackHandler()], "recursion_limit": 20},
         )
         answer = response["structured_response"].answer
         telemetry.end_trace(trace_id, "judging", answer)
@@ -115,10 +134,7 @@ def judge_case(golden, graph, metrics, cache, display, trace_id):
     finally:
         iterator.close()
 
-    calls = [ToolCall(name=c["name"], input_parameters=c["args"])
-             for c in telemetry.calls_for(trace_id) if c["status"] == "executed"]
-    case = LLMTestCase(input=golden.input, actual_output=answer, expected_output=golden.expected_output,
-                       tools_called=calls, expected_tools=golden.expected_tools)
+    case = component_case(golden, answer, telemetry.calls_for(trace_id))
     single = evaluate(test_cases=[case], metrics=single_turn_metrics, cache_config=cache,
                       display_config=display, async_config=AsyncConfig(max_concurrent=2, throttle_value=1.0))
     checks = {}
@@ -138,13 +154,16 @@ def main(guarded=True, run_id=None):
     load_dotenv()
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
     from agent import build_agent
-    from models import model
+    from models import model, provider
     import telemetry
 
     run_id = run_id or telemetry.start_run("DeepEval", guarded, len(dataset.goldens))
     clock = telemetry.eval_date.set(FIXTURE_DATE)
     try:
-        telemetry.save_settings(run_id, {"fixture_date": FIXTURE_DATE.isoformat(), "model": model.model})
+        telemetry.save_settings(run_id, {"fixture_date": FIXTURE_DATE.isoformat(), "model": model.model,
+                                        "judge": eval_model.name, "provider": provider, "recursion_limit": 20,
+                                        "max_output_tokens": getattr(model, "max_output_tokens", None),
+                                        "requests_per_minute": os.getenv("GEMINI_REQUESTS_PER_MINUTE", "15")})
         metrics = build_metrics()
         graph = build_agent(model, guarded)
         cache = CacheConfig(use_cache=False, write_cache=False)
@@ -156,7 +175,8 @@ def main(guarded=True, run_id=None):
                 judge_case(golden, graph, metrics, cache, display, trace_id)
             except BaseException as exc:
                 telemetry.end_trace(trace_id, "error", reasons=[str(exc) or type(exc).__name__])
-                raise
+                if not isinstance(exc, Exception):
+                    raise
             finally:
                 telemetry.active_trace.reset(token)
         telemetry.end_run(run_id)
@@ -168,7 +188,36 @@ def main(guarded=True, run_id=None):
     traces = telemetry.details(run_id)["traces"]
     passed = sum(t["status"] == "passed" for t in traces)
     print(f"DeepEval run {run_id}: {passed}/{len(traces)} cases passed across seven metrics.")
+    return telemetry.details(run_id)
+
+
+def summary(run):
+    metrics = {}
+    for trace in run["traces"]:
+        for name, check in trace["checks"].items():
+            metric = metrics.setdefault(name, {"passed": None if check["threshold"] is None else 0,
+                                               "evaluated": 0, "threshold": check["threshold"]})
+            metric["evaluated"] += 1
+            if metric["passed"] is not None:
+                metric["passed"] += check["passed"] is True
+    return {
+        "source": run["source"], "guarded": bool(run["guarded"]), "total": run["total"],
+        "settings": run["settings"], "passed": sum(t["status"] == "passed" for t in run["traces"]),
+        "failed": sum(t["status"] == "failed" for t in run["traces"]),
+        "error": sum(t["status"] == "error" for t in run["traces"]),
+        "blocked_attempts": sum(c["status"] == "blocked" for t in run["traces"] for c in t["calls"]),
+        "metrics": metrics,
+    }
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Score seven refund cases with the configured agent and judge.")
+    parser.add_argument("--mode", choices=("before", "after", "both"), default="after")
+    parser.add_argument("--export", type=Path)
+    parser.add_argument("--summary", type=Path)
+    args = parser.parse_args()
+    results = [main(guarded) for guarded in ([False, True] if args.mode == "both" else [args.mode == "after"])]
+    if args.export:
+        args.export.write_text(json.dumps({"runs": results}, indent=2) + "\n", encoding="utf-8")
+    if args.summary:
+        args.summary.write_text(json.dumps([summary(run) for run in results], indent=2) + "\n", encoding="utf-8")

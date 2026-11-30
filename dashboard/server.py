@@ -90,13 +90,16 @@ class Dashboard(BaseHTTPRequestHandler):
                 raise ValueError()
             options = json.loads(self.rfile.read(size))
             source, guarded = options["source"], options["guarded"]
-            if source not in ("Fixture demo", "Recorded replay", "Live Ollama", "DeepEval") or type(guarded) is not bool:
+            if source not in ("Fixture demo", "Recorded replay", "Live model", "Live Gemini", "Live Ollama", "DeepEval") or type(guarded) is not bool:
                 raise ValueError()
         except (ValueError, TypeError, KeyError):
             return self.reply(400, {"error": "Select a valid source and guardrail mode."})
         if not worker_lock.acquire(blocking=False):
             return self.reply(409, {"error": "An evaluation is already running."})
         try:
+            if source in ("Live model", "Live Gemini", "Live Ollama"):
+                from models import provider
+                source = "Live Gemini" if provider == "gemini" else "Live Ollama"
             run_id = telemetry.start_run(source, guarded, 7)
             Thread(target=work, args=(source, guarded, run_id)).start()
         except BaseException:

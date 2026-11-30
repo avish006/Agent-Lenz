@@ -9,18 +9,18 @@
   --muted: #53675f;
 }
 
-#published {
+#published, #metricRates {
   margin-bottom: 16px;
   color: var(--ink);
   overflow-x: auto;
 }
 
-#published summary {
+#published summary, #metricRates summary {
   cursor: pointer;
   font-weight: 600;
 }
 
-#published table {
+#published table, #metricRates table {
   border-collapse: collapse;
   width: 100%;
   margin-top: 12px;
@@ -28,7 +28,7 @@
   font-size: 13px;
 }
 
-#published th, #published td {
+#published th, #published td, #metricRates th, #metricRates td {
   padding: 7px 10px;
   border-bottom: 1px solid var(--border);
 }

@@ -15,6 +15,7 @@ from models import model
 from tools import calculate_right_refund, get_today_date
 from tools import issue_refund_ticket, get_user_purchase_history
 from langchain.agents import create_agent
+from langchain.agents.structured_output import ToolStrategy
 from prompts import agent_system_prompt
 from objects import Answer
 from langgraph.checkpoint.memory import InMemorySaver
@@ -26,7 +27,10 @@ def build_agent(chat_model, guarded=True):
     prompt = agent_system_prompt
     if guarded:
         prompt += """
-After looking up purchases, call get_today_date and compare each requested
+For a refund request, first look up purchases and identify the requested items.
+If none of those items were purchased, explain that and stop tool use.
+For an information-only request, return the purchase history and stop tool use.
+For requested items that were purchased, call get_today_date and compare each
 purchase date with today. Only price items aged 0 through 30 days inclusive.
 Issue a ticket only for the exact successful quote. Run dependent calls in
 separate steps. If a call is blocked, use its reason to revise your answer
@@ -35,7 +39,7 @@ or retry with just the eligible items. Report only tickets actually issued.
     graph = create_agent(
         model=chat_model, system_prompt=prompt, middleware=[RefundTools(guarded)],
         tools=[calculate_right_refund, get_user_purchase_history, issue_refund_ticket, get_today_date],
-        response_format=Answer, checkpointer=InMemorySaver(),
+        response_format=ToolStrategy(Answer), checkpointer=InMemorySaver(),
     )
     invoke, ainvoke = graph.invoke, graph.ainvoke
 

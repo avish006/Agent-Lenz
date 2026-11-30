@@ -82,6 +82,28 @@ function render() {
   const rateLabel = run.source === "DeepEval" ? "DeepEval pass rate" : "Tool-path pass rate";
   byId("summary").replaceChildren(progress, metric(rateLabel, percent, passed + " / " + scored + " evaluated"),
     metric("Failures", failed, "failed or errored cases"), metric("Guardrail blocks", blocked, "tool attempts stopped"));
+  const metricRates = byId("metricRates");
+  metricRates.hidden = run.source !== "DeepEval";
+  byId("metricRows").replaceChildren();
+  const totals = new Map();
+  for (const trace of traces) {
+    for (const [name, check] of Object.entries(trace.checks)) {
+      if (!totals.has(name)) totals.set(name, {evaluated: 0, passed: 0, scores: [], threshold: check.threshold});
+      const total = totals.get(name);
+      total.evaluated++;
+      total.passed += check.passed === true ? 1 : 0;
+      if (typeof check.score === "number") total.scores.push(check.score);
+    }
+  }
+  for (const [name, total] of totals) {
+    const row = node("tr");
+    const scoreOnly = total.threshold == null;
+    const count = scoreOnly ? total.evaluated + " scored" : total.passed + " / " + total.evaluated;
+    const rate = scoreOnly ? "Score only" : (100 * total.passed / total.evaluated).toFixed(1) + "%";
+    const mean = total.scores.length ? (total.scores.reduce((a, b) => a + b, 0) / total.scores.length).toFixed(2) : "—";
+    row.append(node("td", name), node("td", count), node("td", rate), node("td", mean));
+    byId("metricRows").append(row);
+  }
   byId("runStatus").replaceChildren(badge(run.status));
   byId("runId").textContent = [run.settings?.model, "Run ID  " + run.id].filter(Boolean).join(" · ");
   const list = byId("cases");

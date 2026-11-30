@@ -22,7 +22,7 @@
         <label>Source
           <select id="source">
             <option>Fixture demo</option>
-            <option>Live Ollama</option>
+            <option>Live model</option>
             <option>DeepEval</option>
           </select>
         </label>
@@ -48,6 +48,13 @@
       <span id="runStatus"></span>
     </section>
     <div id="summary" class="metrics"></div>
+    <details id="metricRates" hidden>
+      <summary>Metric pass rates</summary>
+      <table>
+        <thead><tr><th>Metric</th><th>Passed / evaluated</th><th>Pass rate</th><th>Mean score</th></tr></thead>
+        <tbody id="metricRows"></tbody>
+      </table>
+    </details>
     <div class="panels">
       <section class="panel">
         <div class="panelhead">

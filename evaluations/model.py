@@ -3,6 +3,8 @@ import re
 import json
 import time
 import asyncio
+import sys
+from pathlib import Path
 from typing import Optional, Dict, List, Tuple, Union
 from dotenv import load_dotenv
 from pydantic import BaseModel
@@ -223,4 +225,29 @@ class ResilientOllamaModel(OllamaModel):
             return content, 0
 
 
-eval_model = ResilientOllamaModel(model=model_name, base_url=base_url)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
+from models import gemini_api_key, gemini_limiter, provider
+from deepeval.models import GeminiModel
+
+
+class RateLimitedGeminiModel(GeminiModel):
+    """Share the agent's request budget across synchronous and async judge calls."""
+
+    def generate(self, *args, **kwargs):
+        gemini_limiter.acquire()
+        return super().generate(*args, **kwargs)
+
+    async def a_generate(self, *args, **kwargs):
+        await gemini_limiter.aacquire()
+        return await super().a_generate(*args, **kwargs)
+
+
+if provider == "gemini":
+    eval_model = RateLimitedGeminiModel(
+        model=os.getenv("GEMINI_JUDGE_MODEL", os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")),
+        api_key=gemini_api_key(),
+        generation_kwargs={"max_output_tokens": 4096},
+        http_options={"api_version": "v1beta", "timeout": 30000, "retry_options": {"attempts": 3}},
+    )
+else:
+    eval_model = ResilientOllamaModel(model=model_name, base_url=base_url)

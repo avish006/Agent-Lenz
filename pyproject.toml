@@ -1,7 +1,7 @@
 [project]
 name = "agent-eval"
 version = "0.1.0"
-description = "Production-grade LangChain agent evaluation system with custom DeepEval resilience harness and 7-metric tracing"
+description = "Agent Lenz evaluates refund agents with policy guardrails, live trace inspection and DeepEval benchmarks"
 readme = "README.md"
 authors = [
     { name = "avish006", email = "avishcoder@gmail.com" }
